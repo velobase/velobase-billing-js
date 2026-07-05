@@ -5,7 +5,7 @@
  * Slot, and Entitlement surfaces. They are skipped by default so unit-test
  * runs (and CI) stay self-contained. To run them:
  *
- *   API_KEY=vb_live_xxx BASE_URL=http://localhost:3002 \
+ *   API_KEY=vb_live_xxx VELOBASE_BASE_URL=http://localhost:3002 \
  *     npm run test:integration
  *
  * The script uses a per-run prefix derived from Date.now() so repeated runs
@@ -15,7 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Velobase, VelobaseError } from "../src/index";
 
 const API_KEY = process.env.API_KEY ?? "";
-const BASE_URL = process.env.BASE_URL ?? "http://localhost:3002";
+const BASE_URL =
+  process.env.VELOBASE_BASE_URL ?? process.env.BASE_URL ?? "http://localhost:3002";
 
 // Top-level guard: every block below is gated on API_KEY being set.
 const enabled = Boolean(API_KEY);

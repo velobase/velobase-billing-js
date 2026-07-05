@@ -123,8 +123,12 @@ export interface DeductResponse {
 
 export interface DepositParams {
   customerId: string;
-  /** Integer credits to add to this customer wallet. */
-  amount: number;
+  /** USD cents to add (canonical), e.g. 500 = $5.00. */
+  amountCents?: number;
+  /** @deprecated Use amountCents. Raw credits (1 USD = 1,000,000 credits). */
+  amountCredits?: number;
+  /** @deprecated Use amountCents. Legacy raw-credits alias. */
+  amount?: number;
   wallet?: string;
   /** @deprecated Use wallet. Kept as a compatibility alias. */
   creditType?: string;
@@ -143,6 +147,9 @@ export interface DepositResponse {
   accountId: string;
   wallet: string;
   source: string;
+  /** USD is the canonical unit; raw credits kept for back-compat. */
+  totalAmountUsd: number;
+  addedAmountUsd: number;
   totalAmount: number;
   addedAmount: number;
   startsAt: string | null;
@@ -217,6 +224,98 @@ export interface VelobaseOptions {
   baseUrl?: string;
   timeout?: number;
   maxRetries?: number;
+}
+
+// ─── Gateway usage / receipts ────────────────────────────────────
+
+export interface UsageListParams {
+  customerId?: string;
+  model?: string;
+  transactionId?: string;
+  traceId?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface UsageListItem {
+  id: string;
+  object: "usage";
+  customerId: string;
+  model: string;
+  modelDisplayName: string | null;
+  provider: string;
+  transactionId: string;
+  traceId?: string;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+  cacheWrite1hTokens: number | null;
+  cacheWriteTotalTokens: number | null;
+  customerCostCredits: number | null;
+  customerCostUsd: string | null;
+  status: string;
+  upstreamStatus: number | null;
+  errorCode: string | null;
+  usageSource: string | null;
+  usageUnavailableReason: string | null;
+  toolCallCount: number | null;
+  toolNames: string[];
+  settleRetryCount: number;
+  stream: boolean;
+  durationMs: number | null;
+  created: number;
+}
+
+export interface UsageListResponse {
+  object: "list";
+  data: UsageListItem[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export interface ReceiptMoney {
+  credits: number | null;
+  usd: string | null;
+}
+
+export interface ReceiptUsage {
+  promptTokens: number | null;
+  completionTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+  cacheWrite1hTokens: number | null;
+  cacheWriteTotalTokens: number | null;
+}
+
+export interface ReceiptResponse {
+  object: "billing.receipt";
+  transactionId: string;
+  status: string;
+  customerId: string;
+  traceId?: string;
+  model: string;
+  modelDisplayName: string | null;
+  provider: string;
+  stream: boolean;
+  usage: ReceiptUsage | null;
+  usageSource: string | null;
+  usageUnavailableReason: string | null;
+  toolCallCount: number | null;
+  toolNames: string[];
+  cost: ReceiptMoney;
+  frozen: ReceiptMoney;
+  balance: ReceiptMoney;
+  balanceSource: string;
+  retryAfterMs?: number;
+  settleRetryCount: number;
+  error: { code: string; message: string } | null;
+  upstream: {
+    status: number | null;
+    errorCode: string | null;
+  };
+  durationMs: number | null;
+  created: number;
 }
 
 // ─── Slot Subsystem ──────────────────────────────────────────────

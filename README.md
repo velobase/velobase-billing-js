@@ -24,10 +24,10 @@ import Velobase from '@velobaseai/billing';
 
 const vb = new Velobase({ apiKey: 'vb_live_xxx' });
 
-// 1. Deposit credits to a customer (creates the customer if new)
+// 1. Deposit funds to a customer in USD cents (creates the customer if new)
 const deposit = await vb.customers.deposit({
   customerId: 'user_123',
-  amount: 1000,
+  amountCents: 500, // $5.00
 });
 
 // 2. Check balance
@@ -69,12 +69,13 @@ It also supports a **direct deduct** pattern for immediate deduction without fre
 deposit → deduct  (immediate deduction)
 ```
 
-1. **Deposit** — Add integer credits to a customer's wallet. Creates the customer automatically on first deposit. Supports `wallet`/`source` for balance categories, and `startsAt`/`expiresAt` for time-limited credits. `creditType` is kept only as a deprecated alias for `wallet`.
-2. **Freeze** — Pre-authorize an amount before performing work. The frozen credits are deducted from `available` but not yet `used`. Each freeze is identified by a unique `transactionId` you provide. Supports `creditTypes` to freeze from specific credit categories.
+1. **Deposit** — Add funds to a customer's wallet in USD cents. Creates the customer automatically on first deposit. Supports `wallet`/`source` for balance categories, and `startsAt`/`expiresAt` for time-limited credits. `creditType` is kept only as a deprecated alias for `wallet`.
+2. **Freeze** — Pre-authorize a credits amount before performing work. The frozen credits are deducted from `available` but not yet `used`. Each freeze is identified by a unique `transactionId` you provide.
 3. **Consume** — After the work is done, settle the frozen amount. You can pass `actualAmount` to charge less than what was frozen; the difference is automatically returned.
 4. **Unfreeze** — If the work fails or is cancelled, release the full frozen amount back to the customer.
-5. **Deduct** — Directly deduct credits from a customer without freezing first. Useful for immediate charges. Supports `creditTypes` to deduct from specific credit categories.
+5. **Deduct** — Directly deduct credits from a customer without freezing first. Useful for immediate charges.
 6. **Ledger** — Query a customer's transaction history with filtering and cursor-based pagination.
+7. **Gateway usage / receipts** — Query LLM gateway usage rows and per-transaction receipts for reconciliation.
 
 All write operations are **idempotent** — repeating the same `transactionId` (freeze/consume/unfreeze/deduct) or `idempotencyKey` (deposit) returns the original result without double-charging.
 
@@ -91,18 +92,54 @@ const vb = new Velobase({
 
 ## Usage Examples
 
+### Point LLM traffic at the Velobase gateway
+
+The billing SDK does not wrap LLM calls. Use your LLM SDK with the Velobase gateway base URL, pass your project API key as the upstream API key, and attach the customer/trace headers for implicit per-call billing.
+
+```typescript
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { createOpenAI } from '@ai-sdk/openai';
+import Velobase, { GATEWAY_HEADERS } from '@velobaseai/billing';
+
+const gatewayUrl = 'https://api.velobase.io';
+const gatewayApiKey = process.env.VELOBASE_GATEWAY_API_KEY!;
+const customerId = 'user_123';
+const traceId = 'turn_abc';
+
+const anthropic = createAnthropic({
+  baseURL: `${gatewayUrl}/v1`,
+  apiKey: gatewayApiKey,
+  headers: {
+    [GATEWAY_HEADERS.customer]: customerId,
+    [GATEWAY_HEADERS.traceId]: traceId,
+  },
+});
+
+const openai = createOpenAI({
+  baseURL: `${gatewayUrl}/v1`,
+  apiKey: gatewayApiKey,
+  headers: {
+    [GATEWAY_HEADERS.customer]: customerId,
+    [GATEWAY_HEADERS.traceId]: traceId,
+  },
+});
+
+const vb = new Velobase({ apiKey: gatewayApiKey, baseUrl: gatewayUrl });
+const usage = await vb.usage.list({ traceId });
+```
+
 ### Deposit with idempotency
 
 ```typescript
 // Safe to retry — the second call returns the same result without double-charging
 const result = await vb.customers.deposit({
   customerId: 'user_123',
-  amount: 500,
+  amountCents: 500, // $5.00
   idempotencyKey: 'order_abc_payment',
-  description: 'Purchase of 500 credits',
+  description: 'Purchase, $5.00',
 });
 
-console.log(result.addedAmount);        // 500
+console.log(result.addedAmountUsd);     // 5
 console.log(result.isIdempotentReplay); // false on first call, true on retries
 ```
 
@@ -111,12 +148,12 @@ console.log(result.isIdempotentReplay); // false on first call, true on retries
 ```typescript
 const result = await vb.customers.deposit({
   customerId: 'user_123',
-  amount: 1000,
+  amountCents: 1000, // $10.00
   wallet: 'bonus',
   source: 'annual_campaign',
   startsAt: '2025-01-01T00:00:00Z',
   expiresAt: '2025-12-31T23:59:59Z',
-  description: 'Annual bonus credits',
+  description: 'Annual bonus, $10.00',
 });
 console.log(result.wallet); // 'bonus'
 console.log(result.source); // 'annual_campaign'
@@ -129,7 +166,7 @@ console.log(result.expiresAt); // '2025-12-31T23:59:59.000Z'
 ```typescript
 const result = await vb.customers.deposit({
   customerId: 'user_123',
-  amount: 1000,
+  amountCents: 1000,
   name: 'Alice',
   email: 'alice@example.com',
   metadata: { plan: 'pro', source: 'stripe' },
@@ -186,16 +223,20 @@ console.log('Deducted:', result.deductedAmount); // 5
 console.log('At:', result.deductedAt);
 ```
 
-### Freeze with creditTypes filter
+### Query gateway usage and receipts
 
 ```typescript
-// Only freeze from specific credit categories
-const freeze = await vb.billing.freeze({
+const usage = await vb.usage.list({
   customerId: 'user_123',
-  amount: 50,
-  transactionId: 'job_abc',
-  creditTypes: ['BONUS', 'DEFAULT'],
+  traceId: 'turn_abc',
 });
+
+for (const row of usage.data) {
+  console.log(row.transactionId, row.customerCostCredits, row.status);
+}
+
+const receipt = await vb.receipts.get(usage.data[0].transactionId);
+console.log(receipt.cost.credits, receipt.balance.credits);
 ```
 
 ### Query transaction ledger
@@ -246,12 +287,14 @@ for (const source of defaultWallet.sources) {
 
 ### `vb.customers.deposit(params): Promise<DepositResponse>`
 
-Deposit credits. Creates the customer if they don't exist.
+Deposit funds. Creates the customer if they don't exist.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `customerId` | `string` | Yes | Your unique customer identifier |
-| `amount` | `number` | Yes | Integer credits to deposit (must be > 0) |
+| `amountCents` | `number` | Yes | USD cents to deposit, e.g. `500` = `$5.00` |
+| `amountCredits` | `number` | No | Deprecated raw-credits deposit alias |
+| `amount` | `number` | No | Deprecated raw-credits deposit alias |
 | `wallet` | `string` | No | Wallet/category to credit. Defaults to `"default"` on server. |
 | `source` | `string` | No | Optional source label for this grant. Defaults to `"default"` on server. |
 | `creditType` | `string` | No | Deprecated alias for `wallet`, kept for compatibility. |
@@ -263,7 +306,7 @@ Deposit credits. Creates the customer if they don't exist.
 | `metadata` | `object` | No | Arbitrary key-value metadata |
 | `description` | `string` | No | Description for the deposit |
 
-**Returns:** `{ customerId, accountId, wallet, source, totalAmount, addedAmount, startsAt, expiresAt, recordId, isIdempotentReplay }`
+**Returns:** `{ customerId, accountId, wallet, source, totalAmountUsd, addedAmountUsd, totalAmount, addedAmount, startsAt, expiresAt, recordId, isIdempotentReplay }`
 
 ### `vb.customers.get(customerId): Promise<CustomerResponse>`
 
@@ -294,9 +337,8 @@ Freeze credits before performing work.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `customerId` | `string` | Yes | Customer identifier |
-| `amount` | `number` | Yes | Amount to freeze (must be > 0) |
+| `amount` | `number` | Yes | Credits to freeze (must be > 0). 1 credit = 1 micro-USD. |
 | `transactionId` | `string` | Yes | Your unique ID for this operation (idempotency key) |
-| `creditTypes` | `string[]` | No | Restrict freeze to specific credit categories |
 | `businessType` | `BusinessType` | No | Business category. See [businessType](#businesstype) for accepted values. |
 | `description` | `string` | No | Human-readable description |
 
@@ -330,13 +372,33 @@ Directly deduct credits without freezing first. Useful for immediate charges.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `customerId` | `string` | Yes | Customer identifier |
-| `amount` | `number` | Yes | Amount to deduct (must be > 0) |
+| `amount` | `number` | Yes | Credits to deduct (must be > 0). 1 credit = 1 micro-USD. |
 | `transactionId` | `string` | Yes | Your unique ID for this operation (idempotency key) |
-| `creditTypes` | `string[]` | No | Restrict deduction to specific credit categories |
 | `businessType` | `BusinessType` | No | Business category. See [businessType](#businesstype) for accepted values. |
 | `description` | `string` | No | Human-readable description |
 
 **Returns:** `{ transactionId, deductedAmount, deductDetails, deductedAt, isIdempotentReplay }`
+
+### `vb.usage.list(params?): Promise<UsageListResponse>`
+
+List LLM gateway usage rows for the current project. This endpoint is intended for reconciliation and trace-level reporting after LLM traffic has gone through the Velobase gateway.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `customerId` | `string` | No | Filter by `X-Velobase-Customer` |
+| `model` | `string` | No | Filter by public gateway model id |
+| `transactionId` | `string` | No | Filter by gateway transaction id |
+| `traceId` | `string` | No | Filter by `X-Velobase-Trace-Id` |
+| `cursor` | `string` | No | Cursor from a previous `nextCursor` |
+| `limit` | `number` | No | Page size |
+
+**Returns:** `{ object: "list", data: UsageListItem[], hasMore, nextCursor }`
+
+### `vb.receipts.get(transactionId): Promise<ReceiptResponse>`
+
+Retrieve one LLM gateway billing receipt by transaction id.
+
+**Returns:** `{ object: "billing.receipt", transactionId, status, customerId, traceId, model, usage, cost, frozen, balance, upstream, created }`
 
 ## `transactionId`
 

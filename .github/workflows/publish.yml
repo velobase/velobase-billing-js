@@ -31,6 +31,11 @@ jobs:
         run: npm run build
 
       - name: Publish to npm
-        run: npm publish --access public
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *"-dev"* ]]; then
+            npm publish --access public --tag dev
+          else
+            npm publish --access public
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

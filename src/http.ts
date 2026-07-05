@@ -16,7 +16,7 @@ function toSnakeCase(str: string): string {
 }
 
 function toCamelCase(str: string): string {
-  return str.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+  return str.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 }
 
 /**

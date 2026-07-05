@@ -37,7 +37,10 @@ import type {
   SetEntitlementResponse,
   UnfreezeParams,
   UnfreezeResponse,
+  UsageListParams,
+  UsageListResponse,
   VelobaseOptions,
+  ReceiptResponse,
 } from "./types";
 
 
@@ -156,6 +159,37 @@ class CustomersResource {
     const query = qs.toString();
     const path = `/v1/customers/${encodeURIComponent(customerId)}/ledger${query ? `?${query}` : ""}`;
     return this.http.request<LedgerResponse>("GET", path);
+  }
+}
+
+class UsageResource {
+  constructor(private http: HttpClient) {}
+
+  async list(params: UsageListParams = {}): Promise<UsageListResponse> {
+    const qs = new URLSearchParams();
+    if (params.customerId) qs.set("customer_id", params.customerId);
+    if (params.model) qs.set("model", params.model);
+    if (params.transactionId) qs.set("transaction_id", params.transactionId);
+    if (params.traceId) qs.set("trace_id", params.traceId);
+    if (params.cursor) qs.set("cursor", params.cursor);
+    if (params.limit !== undefined) qs.set("limit", String(params.limit));
+
+    const query = qs.toString();
+    return this.http.request<UsageListResponse>(
+      "GET",
+      `/v1/usage${query ? `?${query}` : ""}`,
+    );
+  }
+}
+
+class ReceiptsResource {
+  constructor(private http: HttpClient) {}
+
+  async get(transactionId: string): Promise<ReceiptResponse> {
+    return this.http.request<ReceiptResponse>(
+      "GET",
+      `/v1/billing/receipts/${encodeURIComponent(transactionId)}`,
+    );
   }
 }
 
@@ -292,6 +326,8 @@ export class Velobase {
   readonly customers: CustomersResource;
   readonly slot: SlotResource;
   readonly entitlement: EntitlementResource;
+  readonly usage: UsageResource;
+  readonly receipts: ReceiptsResource;
 
   constructor(opts: VelobaseOptions) {
     if (!opts.apiKey) {
@@ -311,5 +347,7 @@ export class Velobase {
     this.customers = new CustomersResource(http);
     this.slot = new SlotResource(http);
     this.entitlement = new EntitlementResource(http);
+    this.usage = new UsageResource(http);
+    this.receipts = new ReceiptsResource(http);
   }
 }

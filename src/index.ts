@@ -1,5 +1,9 @@
 export { Velobase } from "./client";
 export { VelobaseError, isVelobaseError } from "./errors";
+export const GATEWAY_HEADERS = {
+  customer: "X-Velobase-Customer",
+  traceId: "X-Velobase-Trace-Id",
+} as const;
 export type {
   VelobaseErrorCode,
   VelobaseErrorType,
@@ -24,6 +28,12 @@ export type {
   LedgerParams,
   LedgerEntry,
   LedgerResponse,
+  UsageListParams,
+  UsageListItem,
+  UsageListResponse,
+  ReceiptMoney,
+  ReceiptUsage,
+  ReceiptResponse,
   SlotEventType,
   SlotPoolStatus,
   SlotPoolView,

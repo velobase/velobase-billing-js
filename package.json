@@ -1,6 +1,6 @@
 {
   "name": "@velobaseai/billing",
-  "version": "1.2.0-dev.0",
+  "version": "1.2.0-dev.1",
   "description": "Velobase Billing SDK for JavaScript/TypeScript",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",

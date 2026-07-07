@@ -44,7 +44,7 @@ import type {
 } from "./types";
 
 
-const DEFAULT_BASE_URL = "https://api.velobase.io";
+const DEFAULT_BASE_URL = "https://api-v7r4q.velobase.dev";
 const DEFAULT_TIMEOUT = 30_000;
 const DEFAULT_MAX_RETRIES = 2;
 

@@ -22,7 +22,7 @@ describe("Velobase constructor", () => {
     const { calls } = installMockFetch([{ body: makeCustomer("c1") }]);
     const vb = new Velobase({ apiKey: "vb_test" });
     await vb.customers.get("c1");
-    expect(calls[0]!.url.startsWith("https://api.velobase.io/")).toBe(true);
+    expect(calls[0]!.url.startsWith("https://api-v7r4q.velobase.dev/")).toBe(true);
   });
 });
 

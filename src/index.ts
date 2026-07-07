@@ -1,5 +1,9 @@
 export { Velobase } from "./client";
-export { VelobaseError, isVelobaseError } from "./errors";
+export {
+  VelobaseError,
+  isVelobaseError,
+  parseGatewayInsufficientBalance,
+} from "./errors";
 export const GATEWAY_HEADERS = {
   customer: "X-Velobase-Customer",
   traceId: "X-Velobase-Trace-Id",
@@ -10,6 +14,7 @@ export type {
   VelobaseErrorInit,
 } from "./errors";
 export type {
+  GatewayPaywall,
   VelobaseOptions,
   BusinessType,
   FreezeParams,

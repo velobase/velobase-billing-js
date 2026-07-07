@@ -226,6 +226,14 @@ export interface VelobaseOptions {
   maxRetries?: number;
 }
 
+export type GatewayPaywall = {
+  requiredCredits: number;
+  availableCredits: number | null;
+  estimatedCredits: number | null;
+  requiredUsd: string | null;
+  availableUsd: string | null;
+};
+
 // ─── Gateway usage / receipts ────────────────────────────────────
 
 export interface UsageListParams {

@@ -1,4 +1,5 @@
 import type { VelobaseErrorCode, VelobaseErrorType } from "./codes.generated";
+import type { GatewayPaywall } from "./types";
 
 export type { VelobaseErrorCode, VelobaseErrorType };
 
@@ -67,4 +68,88 @@ function defaultRetryableFor(status: number): boolean {
 /** Type guard. Works across module boundaries (Symbol-based check). */
 export function isVelobaseError(value: unknown): value is VelobaseError {
   return value instanceof Error && value.name === "VelobaseError";
+}
+
+const PAYWALL_OBJECT_KEYS = [
+  "body",
+  "cause",
+  "data",
+  "details",
+  "error",
+  "payload",
+  "response",
+];
+
+export function parseGatewayInsufficientBalance(
+  error: unknown,
+): GatewayPaywall | null {
+  const visited = new Set<object>();
+  const queue: unknown[] = [error];
+  let sawInsufficientBalance = false;
+  let sawPaymentRequired = false;
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === null || current === undefined) continue;
+
+    if (typeof current !== "object") continue;
+    if (visited.has(current)) continue;
+    visited.add(current);
+
+    const obj = current as Record<string, unknown>;
+    const code = readString(obj, "code");
+    const type = readString(obj, "type");
+    const status = readFiniteNumber(obj, "status") ?? readFiniteNumber(obj, "statusCode");
+
+    if (status === 402) sawPaymentRequired = true;
+    if (code === "insufficient_balance" || type === "insufficient_balance") {
+      sawInsufficientBalance = true;
+    }
+
+    if (sawPaymentRequired || sawInsufficientBalance) {
+      const paywall = readGatewayPaywall(obj);
+      if (paywall) return paywall;
+    }
+
+    for (const key of PAYWALL_OBJECT_KEYS) {
+      const next = obj[key];
+      if (next && typeof next === "object") queue.push(next);
+    }
+  }
+
+  return null;
+}
+
+function readGatewayPaywall(obj: Record<string, unknown>): GatewayPaywall | null {
+  const requiredCredits =
+    readFiniteNumber(obj, "requiredCredits") ??
+    readFiniteNumber(obj, "required_credits");
+  if (requiredCredits === null) return null;
+
+  return {
+    requiredCredits,
+    availableCredits:
+      readFiniteNumber(obj, "availableCredits") ??
+      readFiniteNumber(obj, "available_credits"),
+    estimatedCredits:
+      readFiniteNumber(obj, "estimatedCredits") ??
+      readFiniteNumber(obj, "estimated_credits"),
+    requiredUsd:
+      readString(obj, "requiredUsd") ?? readString(obj, "required_usd"),
+    availableUsd:
+      readString(obj, "availableUsd") ?? readString(obj, "available_usd"),
+  };
+}
+
+function readFiniteNumber(
+  obj: Record<string, unknown>,
+  key: string,
+): number | null {
+  const value = obj[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function readString(obj: Record<string, unknown>, key: string): string | null {
+  const value = obj[key];
+  return typeof value === "string" ? value : null;
 }

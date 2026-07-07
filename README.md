@@ -90,6 +90,10 @@ const vb = new Velobase({
 });
 ```
 
+When `baseUrl` is omitted, the SDK defaults to `https://api.velobase.io`.
+Development and staging environments must pass their endpoint explicitly; SDK
+defaults are always production-safe.
+
 ## Usage Examples
 
 ### Point LLM traffic at the Velobase gateway
@@ -292,9 +296,9 @@ Deposit funds. Creates the customer if they don't exist.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `customerId` | `string` | Yes | Your unique customer identifier |
-| `amountCents` | `number` | Yes | USD cents to deposit, e.g. `500` = `$5.00` |
-| `amountCredits` | `number` | No | Deprecated raw-credits deposit alias |
-| `amount` | `number` | No | Deprecated raw-credits deposit alias |
+| `amountCents` | `number` | One of amount fields | USD cents to deposit, e.g. `500` = `$5.00` |
+| `amountCredits` | `number` | One of amount fields | Deprecated raw-credits deposit alias |
+| `amount` | `number` | One of amount fields | Deprecated raw-credits deposit alias |
 | `wallet` | `string` | No | Wallet/category to credit. Defaults to `"default"` on server. |
 | `source` | `string` | No | Optional source label for this grant. Defaults to `"default"` on server. |
 | `creditType` | `string` | No | Deprecated alias for `wallet`, kept for compatibility. |

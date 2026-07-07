@@ -22,7 +22,7 @@ describe("Velobase constructor", () => {
     const { calls } = installMockFetch([{ body: makeCustomer("c1") }]);
     const vb = new Velobase({ apiKey: "vb_test" });
     await vb.customers.get("c1");
-    expect(calls[0]!.url.startsWith("https://api-v7r4q.velobase.dev/")).toBe(true);
+    expect(calls[0]!.url.startsWith("https://api.velobase.io/")).toBe(true);
   });
 });
 
@@ -65,6 +65,19 @@ describe("customers.deposit", () => {
     expect(res.wallet).toBe("default");
     expect(res.source).toBe("admin_grant");
     expect(res.isIdempotentReplay).toBe(false);
+  });
+
+  it("requires exactly one deposit amount field", async () => {
+    await expect(
+      client().customers.deposit({ customerId: "c1" }),
+    ).rejects.toThrow(/exactly one/u);
+    await expect(
+      client().customers.deposit({
+        customerId: "c1",
+        amountCents: 100,
+        amountCredits: 1000000,
+      }),
+    ).rejects.toThrow(/exactly one/u);
   });
 
   it("attaches Idempotency-Key header when idempotencyKey is provided", async () => {

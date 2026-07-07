@@ -30,6 +30,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Release safety check
+        run: npm run assert:release-safe
+
       - name: Publish to npm
         run: |
           if [[ "${GITHUB_REF_NAME}" == *"-dev"* ]]; then

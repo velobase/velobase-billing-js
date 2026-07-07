@@ -44,7 +44,7 @@ import type {
 } from "./types";
 
 
-const DEFAULT_BASE_URL = "https://api-v7r4q.velobase.dev";
+const DEFAULT_BASE_URL = "https://api.velobase.io";
 const DEFAULT_TIMEOUT = 30_000;
 const DEFAULT_MAX_RETRIES = 2;
 
@@ -123,6 +123,7 @@ class CustomersResource {
   constructor(private http: HttpClient) {}
 
   async deposit(params: DepositParams): Promise<DepositResponse> {
+    assertExactlyOneDepositAmount(params);
     const headers: Record<string, string> = {};
     if (params.idempotencyKey) {
       headers["Idempotency-Key"] = params.idempotencyKey;
@@ -159,6 +160,16 @@ class CustomersResource {
     const query = qs.toString();
     const path = `/v1/customers/${encodeURIComponent(customerId)}/ledger${query ? `?${query}` : ""}`;
     return this.http.request<LedgerResponse>("GET", path);
+  }
+}
+
+function assertExactlyOneDepositAmount(params: DepositParams): void {
+  const amountKeys = ["amountCents", "amountCredits", "amount"] as const;
+  const present = amountKeys.filter((key) => params[key] !== undefined);
+  if (present.length !== 1) {
+    throw new Error(
+      "customers.deposit() requires exactly one of amountCents, amountCredits, or amount",
+    );
   }
 }
 

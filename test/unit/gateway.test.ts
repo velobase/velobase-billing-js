@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GATEWAY_HEADERS, Velobase } from "../../src";
+import { GATEWAY_HEADERS, Velobase, VelobaseError } from "../../src";
 import { installMockFetch, pathOf, queryOf } from "./helpers";
 
 const BASE = "https://api.example.com";
@@ -91,6 +91,25 @@ describe("usage.list", () => {
       cacheWrite1hTokens: 0,
     });
   });
+
+  it("maps paginated usage list cursors", async () => {
+    const { calls } = installMockFetch([
+      {
+        body: {
+          object: "list",
+          data: [],
+          has_more: true,
+          next_cursor: "usage_next",
+        },
+      },
+    ]);
+
+    const res = await client().usage.list({ limit: 1 });
+
+    expect(pathOf(calls[0]!.url)).toBe(`${BASE}/v1/usage`);
+    expect(res.hasMore).toBe(true);
+    expect(res.nextCursor).toBe("usage_next");
+  });
 });
 
 describe("receipts.get", () => {
@@ -144,5 +163,27 @@ describe("receipts.get", () => {
       cost: { credits: 123, usd: "0.000123" },
       upstream: { status: 200, errorCode: null },
     });
+  });
+
+  it("throws VelobaseError(not_found) for missing receipts", async () => {
+    installMockFetch([
+      {
+        status: 404,
+        body: {
+          error: {
+            type: "not_found",
+            code: "not_found",
+            message: "Receipt not found",
+          },
+        },
+      },
+    ]);
+
+    await expect(client().receipts.get("missing")).rejects.toMatchObject({
+      name: "VelobaseError",
+      status: 404,
+      type: "not_found",
+      code: "not_found",
+    } satisfies Partial<VelobaseError>);
   });
 });

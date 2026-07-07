@@ -1,6 +1,6 @@
 {
   "name": "@velobaseai/billing",
-  "version": "1.2.0-dev.1",
+  "version": "1.2.0-dev.2",
   "description": "Velobase Billing SDK for JavaScript/TypeScript",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
@@ -28,6 +28,7 @@
     "test:watch": "vitest test/unit",
     "test:integration": "vitest run test/integration.test.ts",
     "test:coverage": "vitest run test/unit --coverage",
+    "assert:release-safe": "node scripts/assert-release-safe.mjs",
     "clean": "rm -rf dist"
   },
   "keywords": [

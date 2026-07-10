@@ -80,6 +80,12 @@ deposit → freeze → consume   (normal flow)
 deposit → deduct             (immediate deduction)
 ```
 
+Both paths drive the same per-customer ledger. Implicit gateway billing is
+the same freeze → consume/unfreeze cycle, executed by the gateway on your
+behalf; gateway-billed LLM calls and your explicit charges land in the same
+wallets and show up in the same ledger, usage, and receipt queries. The
+primitives are the foundation, not a legacy path.
+
 1. **Deposit** — Add raw credits to a customer's wallet. Creates the customer automatically on first deposit. 1 USD = 1,000,000 credits. Supports `wallet`/`source` for balance categories, and `startsAt`/`expiresAt` for time-limited credits.
 2. **Freeze** — Pre-authorize a credits amount before performing work. The frozen credits are deducted from `available` but not yet `used`. Each freeze is identified by a unique `transactionId` you provide.
 3. **Consume** — After the work is done, settle the frozen amount. You can pass `actualAmount` to charge less than what was frozen; the difference is automatically returned.

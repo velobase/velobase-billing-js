@@ -123,15 +123,9 @@ export interface DeductResponse {
 
 export interface DepositParams {
   customerId: string;
-  /** USD cents to add (canonical), e.g. 500 = $5.00. */
-  amountCents?: number;
-  /** @deprecated Use amountCents. Raw credits (1 USD = 1,000,000 credits). */
-  amountCredits?: number;
-  /** @deprecated Use amountCents. Legacy raw-credits alias. */
-  amount?: number;
+  /** Raw credits to add. 1 USD = 1,000,000 credits. */
+  amount: number;
   wallet?: string;
-  /** @deprecated Use wallet. Kept as a compatibility alias. */
-  creditType?: string;
   source?: string;
   startsAt?: string;
   expiresAt?: string;
@@ -147,9 +141,6 @@ export interface DepositResponse {
   accountId: string;
   wallet: string;
   source: string;
-  /** USD is the canonical unit; raw credits kept for back-compat. */
-  totalAmountUsd: number;
-  addedAmountUsd: number;
   totalAmount: number;
   addedAmount: number;
   startsAt: string | null;

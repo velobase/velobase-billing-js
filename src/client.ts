@@ -123,19 +123,15 @@ class CustomersResource {
   constructor(private http: HttpClient) {}
 
   async deposit(params: DepositParams): Promise<DepositResponse> {
-    assertExactlyOneDepositAmount(params);
+    assertDepositAmount(params);
     const headers: Record<string, string> = {};
     if (params.idempotencyKey) {
       headers["Idempotency-Key"] = params.idempotencyKey;
     }
-    const { creditType, ...body } = params;
     return this.http.request<DepositResponse>(
       "POST",
       "/v1/customers/deposit",
-      {
-        ...body,
-        wallet: body.wallet ?? creditType,
-      },
+      params,
       headers,
     );
   }
@@ -163,12 +159,19 @@ class CustomersResource {
   }
 }
 
-function assertExactlyOneDepositAmount(params: DepositParams): void {
-  const amountKeys = ["amountCents", "amountCredits", "amount"] as const;
-  const present = amountKeys.filter((key) => params[key] !== undefined);
-  if (present.length !== 1) {
+function assertDepositAmount(params: DepositParams): void {
+  const rawParams = params as unknown as Record<string, unknown>;
+  const unsupported = ["amountCents", "amountCredits", "creditType"].filter(
+    (key) => rawParams[key] !== undefined,
+  );
+  if (unsupported.length > 0) {
     throw new Error(
-      "customers.deposit() requires exactly one of amountCents, amountCredits, or amount",
+      `customers.deposit() only accepts amount in raw credits; unsupported fields: ${unsupported.join(", ")}`,
+    );
+  }
+  if (!Number.isInteger(params.amount) || params.amount <= 0) {
+    throw new Error(
+      "customers.deposit() requires a positive integer amount in raw credits",
     );
   }
 }

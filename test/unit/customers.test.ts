@@ -67,17 +67,22 @@ describe("customers.deposit", () => {
     expect(res.isIdempotentReplay).toBe(false);
   });
 
-  it("requires exactly one deposit amount field", async () => {
+  it("requires a positive integer amount in raw credits", async () => {
     await expect(
-      client().customers.deposit({ customerId: "c1" }),
-    ).rejects.toThrow(/exactly one/u);
+      client().customers.deposit({ customerId: "c1" } as any),
+    ).rejects.toThrow(/positive integer amount/u);
     await expect(
       client().customers.deposit({
         customerId: "c1",
-        amountCents: 100,
-        amountCredits: 1000000,
+        amount: 0,
       }),
-    ).rejects.toThrow(/exactly one/u);
+    ).rejects.toThrow(/positive integer amount/u);
+    await expect(
+      client().customers.deposit({
+        customerId: "c1",
+        amount: 1.5,
+      }),
+    ).rejects.toThrow(/positive integer amount/u);
   });
 
   it("attaches Idempotency-Key header when idempotencyKey is provided", async () => {
@@ -93,17 +98,39 @@ describe("customers.deposit", () => {
     expect(calls[0]!.body).toMatchObject({ idempotency_key: "dep-1" });
   });
 
-  it("maps deprecated creditType to wallet on the wire", async () => {
+  it("rejects legacy deposit aliases", async () => {
+    await expect(
+      client().customers.deposit({
+        customerId: "c1",
+        amountCents: 100,
+      } as any),
+    ).rejects.toThrow(/only accepts amount/u);
+    await expect(
+      client().customers.deposit({
+        customerId: "c1",
+        amountCredits: 100,
+      } as any),
+    ).rejects.toThrow(/only accepts amount/u);
+    await expect(
+      client().customers.deposit({
+        customerId: "c1",
+        amount: 100,
+        creditType: "legacy_bonus",
+      } as any),
+    ).rejects.toThrow(/only accepts amount/u);
+  });
+
+  it("sends wallet directly", async () => {
     const { calls } = installMockFetch([{ body: {} }]);
     await client().customers.deposit({
       customerId: "c1",
       amount: 100,
-      creditType: "legacy_bonus",
+      wallet: "bonus",
     });
     expect(calls[0]!.body).toEqual({
       customer_id: "c1",
       amount: 100,
-      wallet: "legacy_bonus",
+      wallet: "bonus",
     });
   });
 

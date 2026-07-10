@@ -2,6 +2,22 @@
 
 Official Velobase Billing SDK for JavaScript and TypeScript.
 
+Velobase is a customer-aware AI gateway: you route your app's LLM traffic
+through it, and every call is metered and billed against the end customer's
+credits wallet automatically. No token counting, no cost math, no settlement
+code on your side.
+
+This SDK covers everything around that gateway:
+
+- **Fund wallets** — `customers.deposit()` when your customer pays you
+- **Check balances** — `customers.get()` for display and paywalls
+- **Bill non-LLM work** — `billing.freeze/consume/unfreeze/deduct` for media jobs, per-task charges, manual adjustments
+- **Reconcile** — `usage.list()` and `receipts.get()` over gateway-billed LLM traffic
+- **Handle paywalls** — `parseGatewayInsufficientBalance()` for typed 402 handling
+
+The SDK does not wrap LLM calls. Your existing LLM SDK talks to the gateway
+directly; see [Point LLM traffic at the Velobase gateway](#point-llm-traffic-at-the-velobase-gateway).
+
 - Zero runtime dependencies — uses native `fetch`
 - Works with Node.js 18+, Deno, Bun, and Cloudflare Workers
 - ESM and CommonJS dual build with full TypeScript declarations
@@ -20,56 +36,51 @@ yarn add @velobaseai/billing
 ## Quick Start
 
 ```typescript
-import Velobase from '@velobaseai/billing';
+import Velobase, { GATEWAY_HEADERS } from '@velobaseai/billing';
+import { createOpenAI } from '@ai-sdk/openai';
 
 const vb = new Velobase({ apiKey: 'vb_live_xxx' });
 
-// 1. Deposit funds to a customer in USD cents (creates the customer if new)
-const deposit = await vb.customers.deposit({
+// 1. Your customer pays you — fund their wallet (creates the customer if new)
+await vb.customers.deposit({
   customerId: 'user_123',
-  amountCents: 500, // $5.00
+  amount: 5_000_000, // $5.00; 1 USD = 1,000,000 credits
 });
 
-// 2. Check balance
+// 2. Route LLM traffic through the gateway. Each call is metered and
+//    billed against user_123's wallet automatically.
+const openai = createOpenAI({
+  baseURL: 'https://api.velobase.io/v1',
+  apiKey: 'vb_live_xxx',
+  headers: { [GATEWAY_HEADERS.customer]: 'user_123' },
+});
+
+// 3. Show the balance
 const customer = await vb.customers.get('user_123');
-console.log(customer.wallets.default.available); // 1000
-
-// 3. Generate transactionId once and persist before freezing
-const transactionId = `user_123_${crypto.randomUUID()}`;
-
-// 4. Freeze credits before doing work
-const freeze = await vb.billing.freeze({
-  customerId: 'user_123',
-  amount: 50,
-  transactionId,
-});
-
-// 5a. Job succeeded — consume (supports partial)
-const consume = await vb.billing.consume({
-  transactionId,
-  actualAmount: 32, // only charge 32, return 18
-});
-
-// 5b. Or if the job failed — unfreeze to return all
-const unfreeze = await vb.billing.unfreeze({ transactionId });
+console.log(customer.wallets.default.available); // credits remaining
 ```
 
-## How It Works
+## How billing works
 
-Velobase Billing uses a **freeze-then-consume** pattern to safely manage credits:
+There are two billing paths, and the split is by workload:
+
+**LLM calls: implicit, at the gateway.** Point your LLM SDK at the Velobase
+gateway with an `X-Velobase-Customer` header. The gateway freezes an estimate
+before forwarding upstream, settles the real token cost when the response
+finishes, and refunds on failure. You never call freeze or consume for LLM
+traffic; doing so would double-charge the customer.
+
+**Everything else: explicit, through this SDK.** Media generation, per-task
+charges, manual adjustments — anything that is not an LLM call through the
+gateway — uses the ledger primitives directly:
 
 ```
 deposit → freeze → consume   (normal flow)
                  → unfreeze  (failure/cancellation)
+deposit → deduct             (immediate deduction)
 ```
 
-It also supports a **direct deduct** pattern for immediate deduction without freezing:
-
-```
-deposit → deduct  (immediate deduction)
-```
-
-1. **Deposit** — Add funds to a customer's wallet in USD cents. Creates the customer automatically on first deposit. Supports `wallet`/`source` for balance categories, and `startsAt`/`expiresAt` for time-limited credits. `creditType` is kept only as a deprecated alias for `wallet`.
+1. **Deposit** — Add raw credits to a customer's wallet. Creates the customer automatically on first deposit. 1 USD = 1,000,000 credits. Supports `wallet`/`source` for balance categories, and `startsAt`/`expiresAt` for time-limited credits.
 2. **Freeze** — Pre-authorize a credits amount before performing work. The frozen credits are deducted from `available` but not yet `used`. Each freeze is identified by a unique `transactionId` you provide.
 3. **Consume** — After the work is done, settle the frozen amount. You can pass `actualAmount` to charge less than what was frozen; the difference is automatically returned.
 4. **Unfreeze** — If the work fails or is cancelled, release the full frozen amount back to the customer.
@@ -77,7 +88,7 @@ deposit → deduct  (immediate deduction)
 6. **Ledger** — Query a customer's transaction history with filtering and cursor-based pagination.
 7. **Gateway usage / receipts** — Query LLM gateway usage rows and per-transaction receipts for reconciliation.
 
-All write operations are **idempotent** — repeating the same `transactionId` (freeze/consume/unfreeze/deduct) or `idempotencyKey` (deposit) returns the original result without double-charging.
+All write operations are **idempotent** — repeating the same `transactionId` (freeze/consume/unfreeze/deduct) or `idempotencyKey` (deposit) returns the original result without double-charging. Gateway LLM requests accept an `Idempotency-Key` header with the same guarantee.
 
 ## Configuration
 
@@ -93,6 +104,12 @@ const vb = new Velobase({
 When `baseUrl` is omitted, the SDK defaults to `https://api.velobase.io`.
 Development and staging environments must pass their endpoint explicitly; SDK
 defaults are always production-safe.
+
+### Environments
+
+- **Production** — omit `baseUrl` (or pin `https://api.velobase.io`). Use the stable npm release.
+- **Development / staging** — pass your environment's endpoint explicitly, and keep its API key separate from production. A staging deployment must never point at the production ledger: it would bill real customer wallets. Guard for this at startup rather than relying on configuration discipline.
+- The gateway (LLM traffic) and the control plane (this SDK) accept the same project API key and, in standard deployments, the same host. One key, one host, both planes.
 
 ## Usage Examples
 
@@ -132,18 +149,50 @@ const vb = new Velobase({ apiKey: gatewayApiKey, baseUrl: gatewayUrl });
 const usage = await vb.usage.list({ traceId });
 ```
 
+Billing at the gateway is implicit: an estimate is frozen before the request
+goes upstream, the real token cost settles when the response completes, and
+failed requests are refunded. Do not freeze or consume for these calls.
+
+For retried LLM requests, send an `Idempotency-Key` header per logical
+request: a replayed request returns a `409` instead of charging twice.
+
+### Handle insufficient balance (402 paywall)
+
+When a customer's wallet cannot cover the estimated cost, the gateway rejects
+the call with HTTP 402 before any tokens are spent. `parseGatewayInsufficientBalance()`
+extracts the typed paywall payload from whatever error shape your LLM SDK
+throws:
+
+```typescript
+import { parseGatewayInsufficientBalance } from '@velobaseai/billing';
+
+try {
+  await streamText({ model, messages });
+} catch (err) {
+  const paywall = parseGatewayInsufficientBalance(err);
+  if (paywall) {
+    // Show your top-up UI. All amounts are credits (1 USD = 1,000,000 credits).
+    console.log(paywall.requiredCredits);   // estimated cost of the rejected call
+    console.log(paywall.availableCredits);  // what the customer has left
+    console.log(paywall.requiredUsd);       // same, pre-formatted in USD
+  } else {
+    throw err;
+  }
+}
+```
+
 ### Deposit with idempotency
 
 ```typescript
 // Safe to retry — the second call returns the same result without double-charging
 const result = await vb.customers.deposit({
   customerId: 'user_123',
-  amountCents: 500, // $5.00
+  amount: 5_000_000, // $5.00; 1 USD = 1,000,000 credits
   idempotencyKey: 'order_abc_payment',
   description: 'Purchase, $5.00',
 });
 
-console.log(result.addedAmountUsd);     // 5
+console.log(result.addedAmount);        // 5000000
 console.log(result.isIdempotentReplay); // false on first call, true on retries
 ```
 
@@ -152,7 +201,7 @@ console.log(result.isIdempotentReplay); // false on first call, true on retries
 ```typescript
 const result = await vb.customers.deposit({
   customerId: 'user_123',
-  amountCents: 1000, // $10.00
+  amount: 10_000_000, // $10.00; 1 USD = 1,000,000 credits
   wallet: 'bonus',
   source: 'annual_campaign',
   startsAt: '2025-01-01T00:00:00Z',
@@ -170,14 +219,17 @@ console.log(result.expiresAt); // '2025-12-31T23:59:59.000Z'
 ```typescript
 const result = await vb.customers.deposit({
   customerId: 'user_123',
-  amountCents: 1000,
+  amount: 10_000_000,
   name: 'Alice',
   email: 'alice@example.com',
   metadata: { plan: 'pro', source: 'stripe' },
 });
 ```
 
-### Full billing flow (freeze-then-consume)
+### Bill non-LLM work (freeze-then-consume)
+
+Use the ledger primitives for work that does not go through the gateway:
+media generation, long-running jobs, one-off charges.
 
 ```typescript
 const CUSTOMER = 'user_123';
@@ -296,12 +348,9 @@ Deposit funds. Creates the customer if they don't exist.
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `customerId` | `string` | Yes | Your unique customer identifier |
-| `amountCents` | `number` | One of amount fields | USD cents to deposit, e.g. `500` = `$5.00` |
-| `amountCredits` | `number` | One of amount fields | Deprecated raw-credits deposit alias |
-| `amount` | `number` | One of amount fields | Deprecated raw-credits deposit alias |
+| `amount` | `number` | Yes | Raw credits to deposit. Must be a positive integer. 1 USD = 1,000,000 credits. |
 | `wallet` | `string` | No | Wallet/category to credit. Defaults to `"default"` on server. |
 | `source` | `string` | No | Optional source label for this grant. Defaults to `"default"` on server. |
-| `creditType` | `string` | No | Deprecated alias for `wallet`, kept for compatibility. |
 | `startsAt` | `string` | No | ISO datetime string. When the credits become active. |
 | `expiresAt` | `string` | No | ISO datetime string. When the credits expire. Must be after `startsAt`. |
 | `idempotencyKey` | `string` | No | Prevents duplicate deposits on retry |
@@ -310,7 +359,7 @@ Deposit funds. Creates the customer if they don't exist.
 | `metadata` | `object` | No | Arbitrary key-value metadata |
 | `description` | `string` | No | Description for the deposit |
 
-**Returns:** `{ customerId, accountId, wallet, source, totalAmountUsd, addedAmountUsd, totalAmount, addedAmount, startsAt, expiresAt, recordId, isIdempotentReplay }`
+**Returns:** `{ customerId, accountId, wallet, source, totalAmount, addedAmount, startsAt, expiresAt, recordId, isIdempotentReplay }`
 
 ### `vb.customers.get(customerId): Promise<CustomerResponse>`
 
@@ -403,6 +452,23 @@ List LLM gateway usage rows for the current project. This endpoint is intended f
 Retrieve one LLM gateway billing receipt by transaction id.
 
 **Returns:** `{ object: "billing.receipt", transactionId, status, customerId, traceId, model, usage, cost, frozen, balance, upstream, created }`
+
+### `GATEWAY_HEADERS`
+
+Header-name constants for pointing LLM traffic at the gateway:
+
+| Constant | Header | Purpose |
+|---|---|---|
+| `GATEWAY_HEADERS.customer` | `X-Velobase-Customer` | Which end customer to bill. Required on billable gateway calls made with a project key. |
+| `GATEWAY_HEADERS.traceId` | `X-Velobase-Trace-Id` | Optional correlation id. Query it back with `usage.list({ traceId })`. |
+
+### `parseGatewayInsufficientBalance(error): GatewayPaywall | null`
+
+Extract the typed 402 paywall payload from any error thrown by an LLM SDK
+whose request was rejected by the gateway for insufficient balance. Returns
+`null` when the error is anything else.
+
+**Returns:** `{ requiredCredits, availableCredits, estimatedCredits, requiredUsd, availableUsd }`
 
 ## `transactionId`
 
@@ -531,6 +597,14 @@ const { Velobase } = require('@velobaseai/billing');
 
 const vb = new Velobase({ apiKey: 'vb_live_xxx' });
 ```
+
+## Versioning and release channels
+
+- **`latest`** — stable releases. Pin these in production (`npm install @velobaseai/billing`).
+- **`dev`** — prerelease builds (`x.y.z-dev.N`) for development branches (`npm install @velobaseai/billing@dev`). Never ship a `-dev` build to production.
+
+SDK defaults are always production-safe: the default `baseUrl` points at the
+production API in every release, on both channels.
 
 ## License
 

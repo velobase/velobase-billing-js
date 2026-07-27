@@ -187,6 +187,14 @@ try {
 }
 ```
 
+> **Tip:** `requiredCredits` reflects the gateway's pre-call hold. Its output
+> part is sized from the request's `max_tokens`; a request that omits
+> `max_tokens` reserves for a large 8,000-token output and gets a much higher
+> paywall threshold than the call will actually cost. Always set `max_tokens`
+> on gateway calls. Image and PDF inputs are supported on gateway chat calls,
+> and their hold is estimated from image dimensions and PDF page count, so
+> media requests keep sane thresholds too.
+
 ### Deposit with idempotency
 
 ```typescript

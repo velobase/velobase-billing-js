@@ -107,14 +107,15 @@ const vb = new Velobase({
 });
 ```
 
-When `baseUrl` is omitted, the SDK defaults to `https://api.velobase.io`.
-Development and staging environments must pass their endpoint explicitly; SDK
-defaults are always production-safe.
+When `baseUrl` is omitted, the SDK resolves the endpoint as: explicit
+`baseUrl` option > `VELOBASE_BASE_URL` environment variable >
+`https://api.velobase.io`. SDK defaults are always production-safe; published
+releases never bake in a non-production URL.
 
 ### Environments
 
 - **Production** — omit `baseUrl` (or pin `https://api.velobase.io`). Use the stable npm release.
-- **Development / staging** — pass your environment's endpoint explicitly, and keep its API key separate from production. A staging deployment must never point at the production ledger: it would bill real customer wallets. Guard for this at startup rather than relying on configuration discipline.
+- **Development / staging** — set `VELOBASE_BASE_URL` in the deployment's environment (or pass `baseUrl` explicitly), and keep its API key separate from production. A staging deployment must never point at the production ledger: it would bill real customer wallets. Guard for this at startup rather than relying on configuration discipline.
 - The gateway (LLM traffic) and the control plane (this SDK) accept the same project API key and, in standard deployments, the same host. One key, one host, both planes.
 
 ## Usage Examples

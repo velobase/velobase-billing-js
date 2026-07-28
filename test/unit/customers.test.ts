@@ -24,6 +24,32 @@ describe("Velobase constructor", () => {
     await vb.customers.get("c1");
     expect(calls[0]!.url.startsWith("https://api.velobase.io/")).toBe(true);
   });
+
+  it("reads VELOBASE_BASE_URL from the environment when no baseUrl option", async () => {
+    process.env.VELOBASE_BASE_URL = "https://gw.internal.example";
+    try {
+      const { calls } = installMockFetch([{ body: makeCustomer("c1") }]);
+      const vb = new Velobase({ apiKey: "vb_test" });
+      await vb.customers.get("c1");
+      expect(calls[0]!.url.startsWith("https://gw.internal.example/")).toBe(
+        true,
+      );
+    } finally {
+      delete process.env.VELOBASE_BASE_URL;
+    }
+  });
+
+  it("prefers an explicit baseUrl option over the environment", async () => {
+    process.env.VELOBASE_BASE_URL = "https://gw.internal.example";
+    try {
+      const { calls } = installMockFetch([{ body: makeCustomer("c1") }]);
+      const vb = new Velobase({ apiKey: "vb_test", baseUrl: BASE });
+      await vb.customers.get("c1");
+      expect(calls[0]!.url.startsWith(`${BASE}/`)).toBe(true);
+    } finally {
+      delete process.env.VELOBASE_BASE_URL;
+    }
+  });
 });
 
 describe("customers.deposit", () => {

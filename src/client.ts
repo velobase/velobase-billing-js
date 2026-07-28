@@ -45,6 +45,18 @@ import type {
 
 
 const DEFAULT_BASE_URL = "https://api.velobase.io";
+
+/**
+ * Base URL resolution: explicit option > VELOBASE_BASE_URL env > production
+ * default. The env hook exists so internal/staging deployments switch
+ * environments in deploy config instead of code; published packages always
+ * default to production — never bake a non-production URL into a release.
+ */
+function envBaseUrl(): string | undefined {
+  if (typeof process === "undefined") return undefined;
+  const value = process.env?.VELOBASE_BASE_URL?.trim();
+  return value ? value : undefined;
+}
 const DEFAULT_TIMEOUT = 30_000;
 const DEFAULT_MAX_RETRIES = 2;
 
@@ -351,7 +363,7 @@ export class Velobase {
     }
 
     const http = new HttpClient({
-      baseUrl: opts.baseUrl ?? DEFAULT_BASE_URL,
+      baseUrl: opts.baseUrl ?? envBaseUrl() ?? DEFAULT_BASE_URL,
       apiKey: opts.apiKey,
       timeout: opts.timeout ?? DEFAULT_TIMEOUT,
       maxRetries: opts.maxRetries ?? DEFAULT_MAX_RETRIES,
